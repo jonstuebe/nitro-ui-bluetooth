@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "classes": {
+    "Bluetooth": {
+      "android": {
+        "implementation": {
+          "className": "HybridBluetooth"
+        },
+        "language": "kotlin"
+      },
+      "apple": {
+        "implementation": {
+          "className": "HybridBluetooth"
+        },
+        "language": "swift"
+      }
+    }
+  }
+}

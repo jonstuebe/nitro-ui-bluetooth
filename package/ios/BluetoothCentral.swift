@@ -9,7 +9,7 @@ internal import NitroModules
 /// so reading the state or the permission doesn't, until the person has
 /// answered once.
 final class BluetoothCentral: NSObject, CBCentralManagerDelegate {
-  let queue = DispatchQueue(label: "app.bluetooth.central")
+  let queue = DispatchQueue(label: "nitroui.bluetooth.central")
 
   private var manager: CBCentralManager?
   private var lastState: AdapterState?

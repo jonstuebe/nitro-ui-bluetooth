@@ -1,18 +1,19 @@
 {
+  "$schema": "https://nitro.margelo.com/nitro.schema.json",
   "environment": "bare",
   "cxxNamespace": [
-    "app",
+    "nitroui",
     "bluetooth"
   ],
   "apple": {
-    "moduleName": "Bluetooth"
+    "moduleName": "NitroBluetooth"
   },
   "android": {
     "namespace": [
-      "app",
+      "nitroui",
       "bluetooth"
     ],
-    "cxxLibName": "Bluetooth"
+    "cxxLibName": "NitroBluetooth"
   },
   "ignorePaths": [
     "**/node_modules",

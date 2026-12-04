@@ -11,6 +11,7 @@ xcuserdata/
 .gradle/
 .kotlin/
 .cxx/
+.idea/
 local.properties
 *.log
 .DS_Store
