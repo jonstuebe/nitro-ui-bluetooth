@@ -10,7 +10,7 @@ final class HybridBluetooth: HybridBluetoothSpec {
   private var queue: DispatchQueue { central.queue }
 
   func getState() throws -> any Promise<AdapterState> {
-    let promise = Promise___Bluetooth__AdapterState.pending()
+    let promise = Promise___NitroBluetooth__AdapterState.pending()
     queue.async { self.central.state { promise.resolve(result: $0) } }
     return promise
   }
@@ -28,7 +28,7 @@ final class HybridBluetooth: HybridBluetoothSpec {
   }
 
   func requestPermission() throws -> any Promise<NativePermissionResponse> {
-    let promise = Promise___Bluetooth__NativePermissionResponse.pending()
+    let promise = Promise___NitroBluetooth__NativePermissionResponse.pending()
     queue.async { self.central.requestPermission(promise.settle) }
     return promise
   }
@@ -57,7 +57,7 @@ final class HybridBluetooth: HybridBluetoothSpec {
     guard timeoutMs.isFinite, timeoutMs > 0 else {
       throw BluetoothFailure.operationFailed.error("The timeout must be a positive number of milliseconds.")
     }
-    let promise = Promise___Bluetooth__ConnectedDevice.pending()
+    let promise = Promise___NitroBluetooth__ConnectedDevice.pending()
     queue.async { self.central.connect(deviceId: deviceId, timeoutMs: timeoutMs, promise.settle) }
     return promise
   }
@@ -75,7 +75,7 @@ final class HybridBluetooth: HybridBluetoothSpec {
   }
 
   func discoverServices(deviceId: String) throws -> any Promise<[GattService]> {
-    let promise = Promise___Bluetooth__SwiftContainer_swift__Array___Bluetooth__GattService_.pending()
+    let promise = Promise___NitroBluetooth__SwiftContainer_swift__Array___NitroBluetooth__GattService_.pending()
     onLink(deviceId, promise) { link in link.discoverServices(promise.settle) }
     return promise
   }
