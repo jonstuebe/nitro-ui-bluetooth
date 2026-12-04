@@ -1,0 +1,5 @@
+// ContextCompat.registerReceiver for the adapter's state broadcasts. Applied
+// to nitro-ui's runtime library.
+dependencies {
+  implementation "androidx.core:core:1.13.1"
+}

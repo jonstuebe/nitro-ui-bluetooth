@@ -1,0 +1,22 @@
+{
+  "environment": "bare",
+  "cxxNamespace": [
+    "app",
+    "bluetooth"
+  ],
+  "apple": {
+    "moduleName": "Bluetooth"
+  },
+  "android": {
+    "namespace": [
+      "app",
+      "bluetooth"
+    ],
+    "cxxLibName": "Bluetooth"
+  },
+  "ignorePaths": [
+    "**/node_modules",
+    "**/.build",
+    "**/.swiftpm"
+  ]
+}
