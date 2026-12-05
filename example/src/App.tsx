@@ -31,9 +31,12 @@ import {
   toHex,
   toUtf8,
   fromUtf8,
+  fromBase64,
+  fromHex,
+  fullUUID,
   writeAsync,
 } from 'nitro-ui-bluetooth'
-import { ScrollView, TapGestureRecognizer, Text, useColorScheme, useSafeAreaInsets, View } from 'nitro-ui-renderer'
+import { ScrollView, ScrollViewContent, TapGestureRecognizer, Text, useColorScheme, useSafeAreaInsets, View } from 'nitro-ui-renderer'
 
 const filters = [
   { label: 'all devices', serviceUUIDs: [] as string[] },
@@ -43,6 +46,77 @@ const filters = [
 
 // A Battery Level notification needs a device whose battery level notifies; most do.
 const battery = { serviceUUID: StandardUUID.BatteryService, characteristicUUID: StandardUUID.BatteryLevelCharacteristic }
+
+interface Target {
+  label: string
+  serviceUUID: string
+  characteristicUUID: string
+}
+
+/** The first characteristic in `services` that `has`, as a read or notification target. */
+const firstCharacteristic = (services: GattService[], has: (c: GattCharacteristic) => boolean): Target | undefined => {
+  for (const service of services) {
+    const found = service.characteristics.find(has)
+    if (found) {
+      const label = `${shortUUID(service.uuid)}/${shortUUID(found.uuid)}`
+      return { label, serviceUUID: service.uuid, characteristicUUID: found.uuid }
+    }
+  }
+  return undefined
+}
+
+/** Runs the byte and UUID helpers on known values; one line per check. */
+const checkHelpers = (): string => {
+  const checks: [string, () => boolean][] = [
+    ['fullUUID("0x2A19")', () => fullUUID('0x2A19') === '00002a19-0000-1000-8000-00805f9b34fb'],
+    ['fullUUID("0000180F")', () => fullUUID('0000180F') === '0000180f-0000-1000-8000-00805f9b34fb'],
+    ['shortUUID(full 2a19)', () => shortUUID('00002A19-0000-1000-8000-00805F9B34FB') === '2a19'],
+    [
+      'shortUUID(custom) stays full',
+      () => shortUUID('6E400001-B5A3-F393-E0A9-E50E24DCCA9E') === '6e400001-b5a3-f393-e0a9-e50e24dcca9e',
+    ],
+    ['toHex([0,10,255], ":")', () => toHex(Uint8Array.from([0, 10, 255]), ':') === '00:0a:ff'],
+    ['fromHex("0x00 0A-ff") round-trip', () => toHex(fromHex('0x00 0A-ff')) === '000aff'],
+    ['fromHex("abc") throws', () => throws(() => fromHex('abc'))],
+    ['fromHex("zz") throws', () => throws(() => fromHex('zz'))],
+    ['toBase64("hello")', () => toBase64(fromUtf8('hello')) === 'aGVsbG8='],
+    ['toBase64 1/2/3 bytes', () => ['AA==', 'AAE=', 'AAEC'].every((b, i) => toBase64(Uint8Array.from([0, 1, 2].slice(0, i + 1))) === b)],
+    ['fromBase64("aGVsbG8") unpadded', () => toUtf8(fromBase64('aGVsbG8')) === 'hello'],
+    ['fromBase64 URL-safe "-_8="', () => toHex(fromBase64('-_8=')) === 'fbff'],
+    ['fromBase64("!!") throws', () => throws(() => fromBase64('!!'))],
+    [
+      'base64 round-trip 0..255',
+      () => {
+        const all = Uint8Array.from({ length: 256 }, (_, i) => i)
+        return toHex(fromBase64(toBase64(all))) === toHex(all)
+      },
+    ],
+    ['UTF-8 "héllo 🙂" round-trip', () => toUtf8(fromUtf8('héllo 🙂')) === 'héllo 🙂'],
+    ['fromUtf8("é") is c3 a9', () => toHex(fromUtf8('é')) === 'c3a9'],
+    ['toUtf8 drops trailing NULs', () => toUtf8(Uint8Array.from([0x68, 0x69, 0, 0])) === 'hi'],
+    ['toUtf8 bad byte → U+FFFD', () => toUtf8(Uint8Array.from([0x61, 0xff])) === 'a\ufffd'],
+  ]
+  const lines = checks.map(([name, run]) => {
+    let ok = false
+    try {
+      ok = run()
+    } catch {
+      ok = false
+    }
+    return `${ok ? 'pass' : 'FAIL'}: ${name}`
+  })
+  const failed = lines.filter((line) => line.startsWith('FAIL')).length
+  return [`Helpers: ${checks.length - failed}/${checks.length} pass`, ...lines].join('\n')
+}
+
+const throws = (run: () => unknown) => {
+  try {
+    run()
+    return false
+  } catch {
+    return true
+  }
+}
 
 const describeError = (error: unknown): string =>
   isBluetoothError(error)
@@ -178,8 +252,11 @@ export function App() {
   const [deviceId, setDeviceId] = useState<string | null>(null)
   const [connection, setConnection] = useState('Not connected. Scan, then tap a device.')
   const [services, setServices] = useState('')
+  const [gatt, setGatt] = useState<GattService[]>([])
+  const [helpers, setHelpers] = useState('')
   const [read, setRead] = useState('')
-  const [isNotifying, setIsNotifying] = useState(false)
+  const [notifyTarget, setNotifyTarget] = useState<Target | null>(null)
+  const isNotifying = notifyTarget !== null
   const [notify, setNotify] = useState('Off.')
   const [link, setLink] = useState('')
   const [failure, setFailure] = useState('')
@@ -193,7 +270,7 @@ export function App() {
     const removeState = addStateListener(setLiveState)
     const removeDisconnect = addDisconnectListener(({ deviceId: id, error }) => {
       setDeviceId((current) => (current === id ? null : current))
-      setIsNotifying(false)
+      setNotifyTarget(null)
       setLink(`Disconnect event: ${id}${error === undefined ? ' (the app asked)' : `, ${describeError(error)}`}`)
     })
     return () => {
@@ -222,24 +299,26 @@ export function App() {
     })
   }, [isScanning, filter])
 
-  // Battery Level notifications while `isNotifying`.
+  // Notifications from `notifyTarget` while it's set.
   useEffect(() => {
-    if (!isNotifying || deviceId === null) return
+    if (notifyTarget === null || deviceId === null) return
     let count = 0
-    setNotify('Waiting for a Battery Level notification…')
+    const { label, serviceUUID, characteristicUUID } = notifyTarget
+    setNotify(`Waiting for a ${label} notification…`)
     return addNotificationListener({
       deviceId,
-      ...battery,
+      serviceUUID,
+      characteristicUUID,
       onValue: (value) => {
         count += 1
-        setNotify(`${count} notifications. Latest ${describeValue('Battery Level', value)}`)
+        setNotify(`${count} notifications. Latest ${describeValue(label, value)}`)
       },
       onError: (error) => {
-        setIsNotifying(false)
-        setNotify(describeError(error))
+        setNotifyTarget(null)
+        setNotify(`${label}: ${describeError(error)}`)
       },
     })
-  }, [isNotifying, deviceId])
+  }, [notifyTarget, deviceId])
 
   const connected = (then: (id: string) => void, show: (text: string) => void) => () =>
     deviceId === null ? show('Connect to a device first.') : then(deviceId)
@@ -254,8 +333,8 @@ export function App() {
     }, setRead)
 
   return (
-    <ScrollView style={{ background: colors.background }}>
-      <View layout={{ padding: 20, paddingTop: 20 + insets.top, paddingBottom: 20 + insets.bottom, gap: 10 }}>
+    <ScrollView layout={{ flex: 1 }} style={{ background: colors.background }}>
+      <ScrollViewContent layout={{ padding: 20, paddingTop: 20 + insets.top, paddingBottom: 20 + insets.bottom, gap: 10 }}>
         <Text fontSize={28} color={colors.label}>
           Bluetooth
         </Text>
@@ -319,6 +398,7 @@ export function App() {
             onPress={() => {
               setConnection(`Connecting to ${device.id}…`)
               setServices('')
+              setGatt([])
               setRead('')
               setLink('')
               connectAsync(device.id, { timeoutMs: 10_000 }).then(
@@ -350,7 +430,10 @@ export function App() {
           onPress={connected((id) => {
             setServices('Discovering…')
             discoverServicesAsync(id).then(
-              (found) => setServices(describeServices(found)),
+              (found) => {
+                setGatt(found)
+                setServices(describeServices(found))
+              },
               (error) => setServices(describeError(error))
             )
           }, setServices)}
@@ -373,6 +456,14 @@ export function App() {
           )}
         />
         <Button
+          label="Read first readable characteristic"
+          onPress={() => {
+            const target = firstCharacteristic(gatt, (c) => c.properties.isReadable)
+            if (target === undefined) return setRead('Discover services first (no readable characteristic found).')
+            readCharacteristic(target.label, target.serviceUUID, target.characteristicUUID)()
+          }}
+        />
+        <Button
           label={'Write "hi" to Device Name (1800/2A00)'}
           onPress={connected((id) => {
             setRead('Writing…')
@@ -388,10 +479,23 @@ export function App() {
           }, setRead)}
         />
         <Body text={read} />
-        <Body text={`Battery Level notifications: ${notify}`} />
+        <Body text={`Notifications: ${notify}`} />
         <Button
-          label={isNotifying ? 'Stop Battery Level notifications' : 'Notify Battery Level'}
-          onPress={connected(() => setIsNotifying(!isNotifying), setNotify)}
+          label={isNotifying ? 'Stop notifications' : 'Notify Battery Level'}
+          onPress={connected(() => {
+            if (isNotifying) {
+              setNotifyTarget(null)
+              setNotify('Off.')
+            } else setNotifyTarget({ label: 'Battery Level', ...battery })
+          }, setNotify)}
+        />
+        <Button
+          label="Notify first notifiable characteristic"
+          onPress={connected(() => {
+            const target = firstCharacteristic(gatt, (c) => c.properties.isNotifiable || c.properties.isIndicatable)
+            if (target === undefined) return setNotify('Discover services first (no notifiable characteristic found).')
+            setNotifyTarget(target)
+          }, setNotify)}
         />
         <Button
           label="Read RSSI"
@@ -448,6 +552,72 @@ export function App() {
           }
         />
         <Button
+          label="Read missing characteristic 180F/FFF1 (fails)"
+          onPress={connected(
+            (id) =>
+              readAsync({ deviceId: id, serviceUUID: '180f', characteristicUUID: 'fff1' }).then(
+                () => setFailure('Read 180F/FFF1?'),
+                (error) => setFailure(`Missing characteristic: ${describeError(error)}`)
+              ),
+            setFailure
+          )}
+        />
+        <Button
+          label="Read missing service FFF0/FFF1 (fails)"
+          onPress={connected(
+            (id) =>
+              readAsync({ deviceId: id, serviceUUID: 'fff0', characteristicUUID: 'fff1' }).then(
+                () => setFailure('Read FFF0/FFF1?'),
+                (error) => setFailure(`Missing service: ${describeError(error)}`)
+              ),
+            setFailure
+          )}
+        />
+        <Button
+          label="Notify without connecting (fails)"
+          onPress={() => {
+            const stop = addNotificationListener({
+              deviceId: 'not-a-device',
+              ...battery,
+              onValue: () => setFailure('Notified from not-a-device?'),
+              onError: (error) => {
+                stop()
+                setFailure(`Notify: ${describeError(error)}`)
+              },
+            })
+          }}
+        />
+        <Button
+          label={'Scan for service "zz" (fails)'}
+          onPress={() => {
+            setFailure('Scanning for "zz"…')
+            const stop = startScan({
+              serviceUUIDs: ['zz'],
+              onDevice: () => setFailure('Scan for zz found a device?'),
+              onError: (error) => setFailure(`Scan: ${describeError(error)}`),
+            })
+            setTimeout(stop, 3000)
+          }}
+        />
+        <Button
+          label="Connect with timeout 0 (fails)"
+          onPress={() =>
+            connectAsync('not-a-device', { timeoutMs: 0 }).then(
+              () => setFailure('Connected with timeout 0?'),
+              (error) => setFailure(`Timeout 0: ${describeError(error)}`)
+            )
+          }
+        />
+        <Button
+          label="Disconnect not-a-device (resolves)"
+          onPress={() =>
+            disconnectAsync('not-a-device').then(
+              () => setFailure('disconnectAsync(not-a-device) resolved.'),
+              (error) => setFailure(`Disconnect: ${describeError(error)}`)
+            )
+          }
+        />
+        <Button
           label={'Read characteristic "zz" (fails)'}
           onPress={() =>
             readAsync({ deviceId: deviceId ?? 'not-a-device', serviceUUID: '180f', characteristicUUID: 'zz' }).then(
@@ -456,7 +626,11 @@ export function App() {
             )
           }
         />
-      </View>
+
+        <Section title="HELPERS" />
+        <Body text={helpers} />
+        <Button label="Check UUID, hex, base64 and UTF-8 helpers" onPress={() => setHelpers(checkHelpers())} />
+      </ScrollViewContent>
     </ScrollView>
   )
 }
