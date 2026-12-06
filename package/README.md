@@ -213,7 +213,7 @@ Every rejection, and every `onError`, is a `BluetoothError` with a `code` and, w
 - **iOS simulator:** no Bluetooth. The state is `unsupported` and calls fail with `unsupported`.
 - **iOS permission:** the prompt shows when the app first creates the central manager, which `requestPermissionsAsync`, `startScan` and `connectAsync` do. `getStateAsync` and `getPermissionsAsync` never prompt, so the state reads `unknown` until then.
 - **Device ids differ:** iOS gives a per-app peripheral UUID, Android the MAC address. Don't share ids between devices or platforms.
-- **MTU:** iOS negotiates the MTU itself when connecting, so `requestMtuAsync` there only reports it. On Android it asks for the value. A write without response carries at most MTU − 3 bytes.
+- **MTU:** iOS negotiates the MTU itself when connecting, so `requestMtuAsync` there only reports it. That exchange can finish just after the connection, so the `mtu` `connectAsync` resolves with may read 23 on iOS; `requestMtuAsync` reports the current value. On Android it asks for the value. A write without response carries at most MTU − 3 bytes.
 - **Android scan throttling:** Android ignores an app that starts more than five scans in 30 seconds. Don't toggle scanning in a loop.
 - **Android "can't ask again":** Android doesn't report when a permission is permanently denied. The package infers it from the rationale flag and remembers it in SharedPreferences; clearing app data resets it.
 - **Android GATT status 133** is a generic failure, common on some phones. Retry the connection.
