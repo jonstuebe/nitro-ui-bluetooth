@@ -219,7 +219,7 @@ Every rejection, and every `onError`, is a `BluetoothError` with a `code` and, w
 - **Android GATT status 133** is a generic failure, common on some phones. Retry the connection.
 - **One GATT operation at a time per device.** Operations queue in order; each fails with `timeout` after 10 s without an answer.
 - **No background mode or state restoration** on iOS, and no foreground service on Android: scans and connections are for while the app is in use.
-- **Not device-tested yet.** Version 0.1.0 builds on both platforms, and the example covers the whole API, but it hasn't been run against real peripherals. Reports are welcome.
+- **Tested on an iPhone 16 Pro** against a test peripheral: scanning, connecting, service discovery, reads, writes with and without response, notifications, MTU, RSSI, disconnects and the typed errors. Android builds but hasn't been run on a device yet. Reports are welcome.
 
 ## Expo equivalent
 
