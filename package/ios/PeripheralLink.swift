@@ -248,6 +248,16 @@ final class PeripheralLink: NSObject, CBPeripheralDelegate {
     finish(.success(.none))
   }
 
+  func peripheral(_ peripheral: CBPeripheral, didModifyServices invalidatedServices: [CBService]) {
+    // The device removed or changed these services, so their characteristics are gone: end their listeners.
+    let prefixes = invalidatedServices.map { "\($0.uuid.fullString)/" }
+    for (key, byId) in listeners where prefixes.contains(where: { key.hasPrefix($0) }) {
+      listeners[key] = nil
+      let message = BluetoothFailure.characteristicNotFound.message("The device changed its services, so \(key) is gone. Discover services again.")
+      for listener in byId.values { listener.onError(message) }
+    }
+  }
+
   func peripheral(_ peripheral: CBPeripheral, didReadRSSI RSSI: NSNumber, error: (any Error)?) {
     guard case .readRssi? = current?.kind else { return }
     if let error { return finish(.failure(BluetoothFailure.operation("Reading RSSI", error))) }

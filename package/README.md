@@ -165,7 +165,7 @@ Devices are addressed by the `id` a scan reports. UUIDs may be passed short (`"1
 |---|---|---|
 | `readAsync({ deviceId, serviceUUID, characteristicUUID })` | `Promise<Uint8Array>` | Reads a characteristic's value. |
 | `writeAsync({ deviceId, serviceUUID, characteristicUUID, value, withResponse? })` | `Promise<void>` | Writes a characteristic. With a response (the default), resolves once the device acknowledges it; without, once it's queued to send. |
-| `addNotificationListener({ deviceId, serviceUUID, characteristicUUID, onValue, onError? })` | `Unsubscribe` | Turns on notifications (or indications, when that's all the characteristic offers) and calls `onValue` with each value. Several listeners can share one characteristic; it's turned off with the last. `onError` is called once if they can't be turned on or the device disconnects, and the listener has then ended. |
+| `addNotificationListener({ deviceId, serviceUUID, characteristicUUID, onValue, onError? })` | `Unsubscribe` | Turns on notifications (or indications, when that's all the characteristic offers) and calls `onValue` with each value. Several listeners can share one characteristic; it's turned off with the last. `onError` is called once if they can't be turned on, the device disconnects, or the device changes its services (`characteristic-not-found`: discover them again), and the listener has then ended. |
 
 ### Link
 

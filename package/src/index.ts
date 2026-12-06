@@ -98,7 +98,8 @@ export interface NotificationOptions extends CharacteristicAddress {
   /**
    * Called once when notifications can't be turned on (not connected,
    * services not discovered, the characteristic doesn't notify) or end
-   * (`disconnected`). The listener has then ended.
+   * (`disconnected`, or `characteristic-not-found` when the device changes its
+   * services). The listener has then ended.
    */
   onError?: (error: BluetoothError) => void
 }

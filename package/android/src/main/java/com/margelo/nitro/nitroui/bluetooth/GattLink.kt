@@ -393,6 +393,16 @@ internal class GattLink(
       answer(GattOperation.Kind.MTU, null, status) { mtu }
     }
 
+    // Android 12+: the device changed its services. The old characteristics are stale until they're
+    // discovered again, so every listener ends.
+    override fun onServiceChanged(gatt: BluetoothGatt) {
+      if (gatt !== this@GattLink.gatt) return
+      val ended = listeners.values.flatMap { it.values }
+      listeners.clear()
+      val message = "[${BluetoothException.Code.CHARACTERISTIC_NOT_FOUND.value}] The device changed its services. Discover services again."
+      ended.forEach { it.onError(message) }
+    }
+
     override fun onReadRemoteRssi(gatt: BluetoothGatt, rssi: Int, status: Int) {
       answer(GattOperation.Kind.RSSI, null, status) { rssi }
     }
