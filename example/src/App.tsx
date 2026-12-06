@@ -42,7 +42,13 @@ const filters = [
   { label: 'all devices', serviceUUIDs: [] as string[] },
   { label: 'Battery service (180F)', serviceUUIDs: [StandardUUID.BatteryService] },
   { label: 'Heart Rate service (180D)', serviceUUIDs: [StandardUUID.HeartRateService] },
+  { label: 'NitroBLE-Test service (6E1A0001)', serviceUUIDs: ['6e1a0001-7a3b-4c1d-9e2f-000000000000'] },
 ]
+
+// The test peripheral in nitro/tools/ble-peripheral.swift: 0002 reads "hello from mac", 0003 reads back what
+// was last written, 0004 notifies a little-endian UInt32 counter once a second.
+const testService = '6e1a0001-7a3b-4c1d-9e2f-000000000000'
+const testCharacteristic = (n: number) => `6e1a000${n}-7a3b-4c1d-9e2f-000000000000`
 
 // A Battery Level notification needs a device whose battery level notifies; most do.
 const battery = { serviceUUID: StandardUUID.BatteryService, characteristicUUID: StandardUUID.BatteryLevelCharacteristic }
@@ -247,6 +253,8 @@ export function App() {
   const [permission, setPermission] = useState('Checking…')
   const [isScanning, setIsScanning] = useState(false)
   const [filter, setFilter] = useState(0)
+  const [allowDuplicates, setAllowDuplicates] = useState(false)
+  const [lastDeviceId, setLastDeviceId] = useState<string | null>(null)
   const [scan, setScan] = useState('Off.')
   const [devices, setDevices] = useState<ScannedDevice[]>([])
   const [deviceId, setDeviceId] = useState<string | null>(null)
@@ -285,6 +293,7 @@ export function App() {
     setDevices([])
     return startScan({
       serviceUUIDs: filters[filter]!.serviceUUIDs,
+      allowDuplicates,
       onDevice: (device) =>
         setDevices((previous) => {
           // Nearest first, at most 20.
@@ -297,7 +306,7 @@ export function App() {
         setScan(describeError(error))
       },
     })
-  }, [isScanning, filter])
+  }, [isScanning, filter, allowDuplicates])
 
   // Notifications from `notifyTarget` while it's set.
   useEffect(() => {
@@ -385,6 +394,10 @@ export function App() {
           onPress={() => setFilter((f) => (f + 1) % filters.length)}
         />
         <Button
+          label={`Allow duplicates: ${allowDuplicates ? 'on' : 'off'} (tap to change)`}
+          onPress={() => setAllowDuplicates((on) => !on)}
+        />
+        <Button
           label={isScanning ? 'Stop scanning' : 'Start scanning'}
           onPress={() => {
             setScan(isScanning ? `Stopped. ${devices.length} devices found.` : 'Scanning…')
@@ -404,6 +417,7 @@ export function App() {
               connectAsync(device.id, { timeoutMs: 10_000 }).then(
                 (d) => {
                   setDeviceId(d.id)
+                  setLastDeviceId(d.id)
                   setConnection(`Connected: ${d.name ?? '(no name)'} (${d.id}), MTU ${d.mtu}`)
                 },
                 (error) => setConnection(describeError(error))
@@ -478,6 +492,43 @@ export function App() {
             )
           }, setRead)}
         />
+        <Section title="NITROBLE-TEST PERIPHERAL" />
+        <Button
+          label="Test: read 0002"
+          onPress={readCharacteristic('Test 0002', testService, testCharacteristic(2))}
+        />
+        {([true, false] as const).map((withResponse) => (
+          <Button
+            key={String(withResponse)}
+            label={`Test: write "${withResponse ? 'with-resp' : 'no-resp'}" to 0003 ${withResponse ? 'with' : 'without'} response`}
+            onPress={connected((id) => {
+              const text = withResponse ? 'with-resp' : 'no-resp'
+              setRead('Writing…')
+              writeAsync({
+                deviceId: id,
+                serviceUUID: testService,
+                characteristicUUID: testCharacteristic(3),
+                value: fromUtf8(text),
+                withResponse,
+              }).then(
+                () => setRead(`Wrote "${text}" to 0003 ${withResponse ? 'with' : 'without'} response.`),
+                (error) => setRead(`Write: ${describeError(error)}`)
+              )
+            }, setRead)}
+          />
+        ))}
+        <Button
+          label="Test: read missing characteristic 0005 (fails)"
+          onPress={readCharacteristic('Test 0005', testService, testCharacteristic(5))}
+        />
+        <Button
+          label="Test: read 0003"
+          onPress={readCharacteristic('Test 0003', testService, testCharacteristic(3))}
+        />
+        <Button
+          label="Test: notify 0004 counter"
+          onPress={connected(() => setNotifyTarget({ label: 'Test 0004', serviceUUID: testService, characteristicUUID: testCharacteristic(4) }), setNotify)}
+        />
         <Body text={read} />
         <Body text={`Notifications: ${notify}`} />
         <Button
@@ -529,6 +580,18 @@ export function App() {
               (error) => setConnection(describeError(error))
             )
           }, setConnection)}
+        />
+
+        <Button
+          label="Is last device connected?"
+          onPress={() =>
+            lastDeviceId === null
+              ? setConnection('No device connected yet.')
+              : isConnectedAsync(lastDeviceId).then(
+                  (yes) => setConnection(`isConnectedAsync(last ${lastDeviceId}): ${yes}`),
+                  (error) => setConnection(describeError(error))
+                )
+          }
         />
 
         <Section title="FAILURES" />
